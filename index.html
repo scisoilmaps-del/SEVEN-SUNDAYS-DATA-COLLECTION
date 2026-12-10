@@ -1762,6 +1762,9 @@
         border-radius: 12px;
         background: #fbfdf9;
       }
+      .transcript-upload-box {
+        margin-left: 0;
+      }
       .roll-next-steps-box label {
         display: block;
         font-weight: 700;
@@ -7253,61 +7256,53 @@ ${acreChangePanel()}
         // control, even though the file name remains in saved state.
         window.sciTranscriptFile = file;
         window.sciTranscriptFileBytes = null;
-        window.sciTranscriptFilePending = file
+        const pending = file
           .arrayBuffer()
           .then((buffer) => {
             const bytes = new Uint8Array(buffer);
             if (!bytes.length) throw new Error("Transcript file is empty");
-            window.sciTranscriptFileBytes = bytes;
             return bytes;
-          })
-          .catch((error) => {
-            window.sciTranscriptFileBytes = null;
-            throw error;
           });
+        window.sciTranscriptFilePending = pending;
 
         state.farm = state.farm || {};
         state.farm.transcriptFileName = file.name;
-        const el = document.getElementById("transcriptUploadStatus");
-        if (el)
-          el.textContent =
-            "Transcript selected and being prepared for ZIP: " + file.name;
-
-        window.sciTranscriptFilePending
-          .then(() => {
-            const status = document.getElementById("transcriptUploadStatus");
-            if (status)
-              status.textContent =
-                "Transcript selected and ready for ZIP: " + file.name;
-          })
-          .catch(() => {
-            const status = document.getElementById("transcriptUploadStatus");
-            if (status)
-              status.textContent =
-                "Transcript could not be prepared. Please select the file again.";
-          });
+        updateTranscriptUploadStatus();
+        pending.then(
+          (bytes) => {
+            if (window.sciTranscriptFilePending !== pending) return;
+            window.sciTranscriptFileBytes = bytes;
+            updateTranscriptUploadStatus();
+          },
+          () => {
+            if (window.sciTranscriptFilePending !== pending) return;
+            window.sciTranscriptFilePending = null;
+            input.value = "";
+            updateTranscriptUploadStatus();
+          },
+        );
       }
-      async function readTranscriptForZip() {
-        if (
-          window.sciTranscriptFileBytes &&
-          window.sciTranscriptFileBytes.length
-        )
-          return window.sciTranscriptFileBytes;
-
+      function transcriptUploadStatus() {
+        const name = state.farm.transcriptFileName;
+        if (window.sciTranscriptFileBytes)
+          return "Transcript ready for ZIP: " + name;
         if (window.sciTranscriptFilePending)
-          return await window.sciTranscriptFilePending;
-
-        const file = window.sciTranscriptFile;
-        if (!file) return null;
-
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        if (!bytes.length) throw new Error("Transcript file is empty");
-        window.sciTranscriptFileBytes = bytes;
-        return bytes;
+          return "Preparing transcript for ZIP: " + name;
+        if (window.sciTranscriptFile)
+          return "Transcript could not be prepared. Please select the file again.";
+        return "No transcript selected yet.";
+      }
+      function updateTranscriptUploadStatus() {
+        const status = document.getElementById("transcriptUploadStatus");
+        if (status) status.textContent = transcriptUploadStatus();
       }
       function transcriptUploadBox() {
-        const name = (state.farm && state.farm.transcriptFileName) || "";
-        return `<div class="roll-next-steps-box"><label>Upload Word Doc Transcript</label><div class="help">Upload the Word transcript here. The actual Word document will be included once at the top level of the ZIP using its original filename. It is not converted, summarized, renamed, or duplicated.</div><input type="file" accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="handleTranscriptUpload(this)"><div id="transcriptUploadStatus" class="help" style="margin-top:6px">${name ? `Transcript selected: ${esc(name)}` : "No transcript selected yet."}</div></div>`;
+        return `<div class="roll-next-steps-box transcript-upload-box">
+          <label for="transcriptFile">Upload Word Doc Transcript</label>
+          <div class="help" id="transcriptUploadHelp">Optional. The Complete ZIP includes the Word file (.doc or .docx).</div>
+          <input id="transcriptFile" type="file" accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="transcriptUploadHelp transcriptUploadStatus" onchange="handleTranscriptUpload(this)">
+          <div id="transcriptUploadStatus" role="status" class="help" style="margin-top:6px">${esc(transcriptUploadStatus())}</div>
+        </div>`;
       }
       function toggleContinuousImprovement(section, choice, checked) {
         saveInputs();
@@ -10944,7 +10939,7 @@ endstream`)
         return files;
       }
 
-      function datasets(transcriptBytes) {
+      function datasets() {
         saveInputs();
         const datasetRows = {
           "00_farm_details.csv": [{ ...(state.farm || {}) }],
@@ -11019,17 +11014,9 @@ endstream`)
             "uploaded_kml/" +
               farmDatasetFileName(safeFileName(state.farm.kmlFileName))
           ] = state.kmlFileContent;
-        if (transcriptBytes && transcriptBytes.length) {
-          const transcriptName = safeFileName(
-            (state.farm && state.farm.transcriptFileName) ||
-              (window.sciTranscriptFile && window.sciTranscriptFile.name) ||
-              "Call_Transcript.docx",
-          );
-          d[transcriptName] = transcriptBytes;
-        }
         return d;
       }
-      function buildRecoveryZipDatasets(transcriptBytes, originalError) {
+      function buildRecoveryZipDatasets(originalError) {
         const files = {};
         const addText = (name, producer, fallbackText) => {
           try {
@@ -11102,14 +11089,6 @@ endstream`)
               farmDatasetFileName(safeFileName(state.farm.kmlFileName))
           ] = state.kmlFileContent;
         }
-        if (transcriptBytes && transcriptBytes.length) {
-          const transcriptName = safeFileName(
-            (state.farm && state.farm.transcriptFileName) ||
-              (window.sciTranscriptFile && window.sciTranscriptFile.name) ||
-              "Call_Transcript.docx",
-          );
-          files[transcriptName] = transcriptBytes;
-        }
         addPrtReadySheetsToFiles(files);
         files[farmDatasetFileName("ZIP_EXPORT_RECOVERY_NOTE.txt")] =
           "The complete ZIP was generated using recovery mode after the standard export encountered an imported-data conversion error.\r\nOriginal error: " +
@@ -11170,24 +11149,29 @@ endstream`)
         );
         if (transcriptWasSelected) {
           try {
-            transcriptBytes = await readTranscriptForZip();
-            if (!transcriptBytes || !transcriptBytes.length)
-              throw new Error("No transcript bytes available");
+            transcriptBytes =
+              window.sciTranscriptFileBytes || await window.sciTranscriptFilePending;
+            if (!transcriptBytes || transcriptBytes !== window.sciTranscriptFileBytes)
+              throw new Error("Transcript is unavailable or the selection changed");
           } catch (e) {
             console.error("Transcript ZIP preparation failed", e);
             alert(
               "The Word transcript could not be prepared for the ZIP. Please select the transcript again and retry.",
             );
+            if (clickedButton) {
+              clickedButton.disabled = false;
+              clickedButton.textContent = originalButtonText;
+            }
             return;
           }
         }
         let files;
         try {
-          files = datasets(transcriptBytes);
+          files = datasets();
         } catch (datasetError) {
           console.error("Primary ZIP dataset preparation failed", datasetError);
           try {
-            files = buildRecoveryZipDatasets(transcriptBytes, datasetError);
+            files = buildRecoveryZipDatasets(datasetError);
           } catch (recoveryError) {
             console.error("Recovery ZIP preparation failed", recoveryError);
             alert(
@@ -11203,17 +11187,10 @@ endstream`)
             return;
           }
         }
-        if (
-          transcriptWasSelected &&
-          !Object.keys(files).some((n) =>
-            /(^|\/)CALL_TRANSCRIPT\.(doc|docx)$/i.test(n) ||
-            /\.(doc|docx)$/i.test(n),
-          )
-        ) {
-          alert(
-            "The transcript was not added to the ZIP. Please re-select it and export again.",
-          );
-          return;
+        if (transcriptBytes) {
+          const transcriptName = (state.farm.transcriptFileName || "Call_Transcript.docx")
+            .split(/[\\/]/).pop();
+          files[transcriptName] = transcriptBytes;
         }
         const enc = new TextEncoder();
         const localParts = [];
@@ -11891,7 +11868,7 @@ Thank you,`;
       }
       function sevenBiodiversityRows(){ensureBiodiversity();return (state.biodiversity.actions||[]).map((a,i)=>({...exportMeta(),actionNumber:i+1,actionElement:a.actionElement||'',otherAction:a.otherAction||'',status:a.status||'',fieldBoundaries:(a.boundaryIds||[]).map(boundaryName).filter(Boolean).join('; '),boundaryIds:(a.boundaryIds||[]).join('; ')}));}
       function sevenExportPage(){
-        const d=sevenData(); return `${stepBar()}<main class="page"><div class="card"><h2>Seven Sundays • Export & restore</h2><p>Download a <strong>Complete ZIP</strong> that includes the original farm setup, KML, crop planning, tillage calculations, biodiversity records and a restorable backup. The Green Acres oats workbook is exported separately from its own tab.</p><div class="footer-nav"><button type="button" class="btn" onclick="downloadZip()">Download Complete Seven Sundays ZIP</button></div></div><div class="card">${resumeControls()}</div><div class="card"><h3>Included in the program export</h3><p>Farm Details • KML boundaries • Crop Planner • Tillage and intensity • Biodiversity • Sunflower • Inputs & Farmer Records • Saved farm data.</p><p class="help">Farmer-provided IPM/nutrient files are referenced here but not physically embedded unless supplied separately. The Green Acres oats survey has its own workbook export.</p></div>${nav(17,15)}</main>`;
+        const d=sevenData(); return `${stepBar()}<main class="page"><div class="card"><h2>Seven Sundays • Export & restore</h2><p>Download a <strong>Complete ZIP</strong> that includes the original farm setup, KML, crop planning, tillage calculations, biodiversity records and a restorable backup. The Green Acres oats workbook is exported separately from its own tab.</p>${transcriptUploadBox()}<div class="footer-nav"><button type="button" class="btn" onclick="downloadZip()">Download Complete Seven Sundays ZIP</button></div></div><div class="card">${resumeControls()}</div><div class="card"><h3>Included in the program export</h3><p>Farm Details • KML boundaries • Crop Planner • Tillage and intensity • Biodiversity • Sunflower • Inputs & Farmer Records • Saved farm data.</p><p class="help">Farmer-provided IPM/nutrient files are referenced here but not physically embedded unless supplied separately. The Green Acres oats survey has its own workbook export.</p></div>${nav(17,15)}</main>`;
       }
       const VIEW_RENDERERS = [
         home,
