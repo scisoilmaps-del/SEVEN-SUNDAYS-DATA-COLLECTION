@@ -2192,7 +2192,7 @@
         "Export & Restore",
         "Seven Sundays Requirements (legacy)",
         "Green Acres Oats",
-        "Sevens Crops",
+        "Seven Sundays Crops",
         "Inputs & Farmer Records",
       ];
       const STATES = [
@@ -11861,7 +11861,7 @@ Thank you,`;
           </div>`;
         }).join("");
         return `${stepBar()}<main class="page">
-          <div class="card"><h2>Sevens Crops</h2>
+          <div class="card"><h2>Seven Sundays Crops</h2>
             <fieldset class="seven-crop-picker"><legend>Which crops do you grow for Seven Sundays? Select all that apply.</legend><div class="seven-crop-options">${choices}</div></fieldset>
           </div>
           ${selected.length ? sevenCropQuestionnaire() : ""}
@@ -11957,7 +11957,7 @@ Thank you,`;
       }
       function sevenBiodiversityRows(){ensureBiodiversity();return (state.biodiversity.actions||[]).map((a,i)=>({...exportMeta(),actionNumber:i+1,actionElement:a.actionElement||'',otherAction:a.otherAction||'',status:a.status||'',fieldBoundaries:(a.boundaryIds||[]).map(boundaryName).filter(Boolean).join('; '),boundaryIds:(a.boundaryIds||[]).join('; ')}));}
       function sevenExportPage(){
-        const d=sevenData(); return `${stepBar()}<main class="page"><div class="card"><h2>Seven Sundays • Export & restore</h2><p>Download a <strong>Complete ZIP</strong> that includes the original farm setup, KML, crop planning, tillage calculations, biodiversity records and a restorable backup. The Green Acres oats workbook is exported separately from its own tab.</p>${transcriptUploadBox()}<div class="footer-nav"><button type="button" class="btn" onclick="downloadZip()">Download Complete Seven Sundays ZIP</button></div></div><div class="card">${resumeControls()}</div><div class="card"><h3>Included in the program export</h3><p>Farm Details • KML boundaries • Crop Planner • Tillage and intensity • Biodiversity • Sevens Crops • Inputs & Farmer Records • Saved farm data.</p><p class="help">Farmer-provided IPM/nutrient files are referenced here but not physically embedded unless supplied separately. The Green Acres oats survey has its own workbook export.</p></div>${nav(17,15)}</main>`;
+        const d=sevenData(); return `${stepBar()}<main class="page"><div class="card"><h2>Seven Sundays • Export & restore</h2><p>Download a <strong>Complete ZIP</strong> that includes the original farm setup, KML, crop planning, tillage calculations, biodiversity records and a restorable backup. The Green Acres oats workbook is exported separately from its own tab.</p>${transcriptUploadBox()}<div class="footer-nav"><button type="button" class="btn" onclick="downloadZip()">Download Complete Seven Sundays ZIP</button></div></div><div class="card">${resumeControls()}</div><div class="card"><h3>Included in the program export</h3><p>Farm Details • KML boundaries • Crop Planner • Tillage and intensity • Biodiversity • Seven Sundays Crops • Inputs & Farmer Records • Saved farm data.</p><p class="help">Farmer-provided IPM/nutrient files are referenced here but not physically embedded unless supplied separately. The Green Acres oats survey has its own workbook export.</p></div>${nav(17,15)}</main>`;
       }
       const VIEW_RENDERERS = [
         home,
