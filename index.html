@@ -399,9 +399,22 @@
         font-weight: 700;
         margin-bottom: 6px;
       }
-      .seven-crop-picker .checks {
-        flex-direction: row;
-        flex-wrap: wrap;
+      .seven-crop-options {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+        gap: 10px;
+      }
+      .seven-crop-option {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px;
+      }
+      .seven-crop-option .check {
+        border: 0;
+        padding: 4px 0;
+      }
+      .seven-crop-option .field {
+        margin-top: 8px;
       }
       .crop-tabs {
         display: flex;
@@ -10958,7 +10971,6 @@ endstream`)
 
       function datasets() {
         saveInputs();
-        const additionalCropRows = additionalSevenCropCsvRows();
         const datasetRows = {
           "00_farm_details.csv": [{ ...(state.farm || {}) }],
           "00_kml_boundaries.csv": kmlBoundaryRows(),
@@ -10968,8 +10980,8 @@ endstream`)
           "04_tillage_intensity.csv": tillageRowsForExport(),
           "12_seven_sundays_attestation_and_transition.csv": sevenCsvRows(),
           "13_seven_sundays_biodiversity_actions.csv": sevenBiodiversityRows(),
-          "14_seven_sundays_sunflower.csv": sunflowerCsvRows(),
-          ...(additionalCropRows.length ? { "14b_sevens_crops.csv": additionalCropRows } : {}),
+          "14_sevens_crops.csv": sevenCropHistoryRows(),
+          "14b_sevens_crops_progress.csv": [{ ...exportMeta(), ...sevenCropsData().progress }],
           "15_seven_sundays_input_record_commitments.csv": inputsCommitmentsCsvRows(),
         };
         const sectionFallbacks = {
@@ -10990,6 +11002,7 @@ endstream`)
           "09_biodiversity_action_elements.csv": ["status", "note"],
           "10_continuous_learning.csv": ["status", "note"],
           "11_continuous_improvement.csv": ["status", "note"],
+          "14_sevens_crops.csv": ["crop", "yearsGrowingForSevenSundays"],
         };
         let d = {
           ["_system/" + farmDatasetFileName("99_SAVE_PROGRESS_upload_to_resume.csv")]: progressCsvContent(),
@@ -11753,92 +11766,69 @@ Thank you,`;
       }
       const SEVEN_CROP_NAMES = { sunflower: "Sunflower", oats: "Oats", flax: "Flax" };
 
-      function sevenCropSelection() {
-        const selection = state.sevenCrops = fillMissing(state.sevenCrops, {
-          selected: ["sunflower"],
-          active: "sunflower",
+      const SEVEN_CROP_PROGRESS_DEFAULTS = {
+        prohibitedPractices: "", baselineRecords: "", farmTransitionPlan: "", transitionPriority: "",
+        coverCropProgram: "", coverCropAcres: "", fourCropRotation: "", twoBiodiversityActions: "",
+        tillageRequirements: "", inputReduction: "", inputRecords: "",
+        learningParticipation: "", mentorship: "", soilBaseline: "", siteVisit: "",
+        biggestChallenge: "", nextStep: "",
+      };
+
+      function sevenCropsData() {
+        const data = state.sevenCrops = fillMissing(state.sevenCrops, {});
+        const fields = Object.keys(SEVEN_CROP_PROGRESS_DEFAULTS);
+        const sunflower = state.sunflower;
+        const hasAnswer = (value) => String(value ?? "").trim() !== "";
+        if (!Array.isArray(data.selected)) {
+          const legacySunflower = hasAnswer(sunflower?.sunflowerYear) || fields.some((key) => hasAnswer(sunflower?.[key]));
+          data.selected = legacySunflower ? ["sunflower"] : [];
+        }
+        data.selected = Object.keys(SEVEN_CROP_NAMES).filter((crop) => data.selected.includes(crop));
+        data.yearsGrowing = fillMissing(data.yearsGrowing, {
+          sunflower: sunflower?.sunflowerYear ?? "",
+          oats: data.oats?.participationYear ?? "",
+          flax: data.flax?.participationYear ?? "",
         });
-        selection.selected = Object.keys(SEVEN_CROP_NAMES).filter((crop) => selection.selected.includes(crop));
-        if (!selection.selected.includes(selection.active))
-          selection.active = selection.selected[0] || "";
-        return selection;
+        if (!data.progress || typeof data.progress !== "object" || Array.isArray(data.progress)) {
+          // Prefer the original Sunflower questionnaire when importing crop-specific answers.
+          const legacyRecords = { sunflower, oats: data.oats, flax: data.flax };
+          const candidates = [sunflower, legacyRecords[data.active], data.oats, data.flax];
+          const previous = candidates.find((record) => fields.some((key) => hasAnswer(record?.[key])));
+          data.progress = Object.fromEntries(fields.map((key) => [key, previous?.[key] ?? ""]));
+        }
+        return data;
       }
 
       function toggleSevenCrop(input) {
         saveInputs();
-        const selection = sevenCropSelection();
-        if (input.checked) selection.selected.push(input.value);
-        else selection.selected = selection.selected.filter((crop) => crop !== input.value);
+        const data = sevenCropsData();
+        if (input.checked) data.selected.push(input.value);
+        else data.selected = data.selected.filter((crop) => crop !== input.value);
         render();
         document.getElementById(input.id)?.focus();
-      }
-
-      function activateSevenCrop(crop) {
-        saveInputs();
-        sevenCropSelection().active = crop;
-        render();
-        document.getElementById(`seven-crop-tab-${crop}`)?.focus();
-      }
-
-      function handleSevenCropTabKey(event) {
-        const { selected, active } = sevenCropSelection();
-        const index = selected.indexOf(active);
-        const nextByKey = {
-          ArrowLeft: (index + selected.length - 1) % selected.length,
-          ArrowRight: (index + 1) % selected.length,
-          Home: 0,
-          End: selected.length - 1,
-        };
-        if (!Object.hasOwn(nextByKey, event.key)) return;
-        event.preventDefault();
-        activateSevenCrop(selected[nextByKey[event.key]]);
-      }
-
-      function sevenCropResponses(crop) {
-        const sunflower = crop === "sunflower";
-        const records = sunflower ? state : sevenCropSelection();
-        const yearKey = sunflower ? "sunflowerYear" : "participationYear";
-        records[crop] = fillMissing(records[crop], {
-          [yearKey]: "",
-          prohibitedPractices: "", baselineRecords: "", farmTransitionPlan: "", transitionPriority: "",
-          coverCropProgram: "", coverCropAcres: "", fourCropRotation: "", twoBiodiversityActions: "",
-          tillageRequirements: "", inputReduction: "", inputRecords: "",
-          learningParticipation: "", mentorship: "", soilBaseline: "", siteVisit: "",
-          biggestChallenge: "", nextStep: "",
-        });
-        return records[crop];
       }
 
       function sevenCropSection(title, caption, fields) {
         return `<div class="card"><div class="section-title"><div><h3>${esc(title)}</h3><div class="help">${esc(caption)}</div></div></div><div class="input-grid">${fields}</div></div>`;
       }
 
-      function sevenCropQuestionnaire(crop, selected) {
-        sevenCropResponses(crop);
-        const sunflower = crop === "sunflower";
-        const path = sunflower ? "sunflower" : `sevenCrops.${crop}`;
+      function sevenCropQuestionnaire() {
         const input = (label, key, placeholder, type = "text") =>
-          field(label, `${path}.${key}`, type, { id: `seven-crop-${crop}-${key}`, placeholder });
+          field(label, `sevenCrops.progress.${key}`, type, { id: `seven-crop-progress-${key}`, placeholder });
         const select = (label, key) =>
-          field(label, `${path}.${key}`, "select", {
-            id: `seven-crop-${crop}-${key}`,
+          field(label, `sevenCrops.progress.${key}`, "select", {
+            id: `seven-crop-progress-${key}`,
             options: ["", "Yes", "No", "Planned", "Not sure"],
           });
-        const heading = selected.length > 1
-          ? `role="tabpanel" aria-labelledby="seven-crop-tab-${crop}" tabindex="0"`
-          : "";
-        return `<div id="seven-crop-panel-${crop}" ${heading}>
-        <div class="card">
-          <div class="section-title"><div><h3>${SEVEN_CROP_NAMES[crop]}</h3>
-          <div class="help">${sunflower ? "Record progress against the September 2026 proposed Sunflower Program framework." : "Record growing practices and progress for this crop."} Choose an answer for the current year. “Planned” means the practice is still to come.</div></div></div>
-          <div class="input-grid">${input("Program participation year", sunflower ? "sunflowerYear" : "participationYear", "1, 2, 3…", "number")}</div>
+        return `<div class="card"><h3>Shared Progress Questions</h3>
+          <p class="help">Answer once for all selected crops. Choose an answer for the current year.</p>
         </div>
-        ${sevenCropSection(sunflower ? "Year 1 Requirements" : "Baseline & Transition Planning", "Basic baseline and transition planning.",
+        ${sevenCropSection("Year 1 Progress", "Basic baseline and transition planning.",
           select("Off-label glyphosate use for desiccation eliminated?", "prohibitedPractices") +
           select("Baseline farm and input records available?", "baselineRecords") +
           select("Farm-specific transition or improvement plan in place?", "farmTransitionPlan") +
           input("Main practice to improve next", "transitionPriority", "One short answer"))}
-        ${sevenCropSection(sunflower ? "Year 3 Requirements" : "Crop Management Practices", "Crop rotation and tillage detail remain in their existing builder tabs.",
+        ${sevenCropSection("Year 3 Progress", "Crop rotation and tillage detail remain in their existing builder tabs.",
           select("Cover crop program implemented?", "coverCropProgram") +
           input("Acres with cover crops (if known)", "coverCropAcres", "Acres", "number") +
           select("At least four crops in rotation (including cover crops)?", "fourCropRotation") +
@@ -11854,39 +11844,37 @@ Thank you,`;
           select("On-farm visit completed this program year?", "siteVisit") +
           input("Biggest challenge this year", "biggestChallenge", "Short answer") +
           input("One change planned for next year", "nextStep", "Short answer"))}
-        ${sunflower ? '<div class="card"><div class="help">Year 3 targets in the proposed framework include ≥60% cover-cropped acreage, four rotation crops, two biodiversity actions, applicable tillage limits, and measurable input reduction. Detailed evidence stays in Crop Planner, Tillage, Biodiversity, and farmer records.</div></div>' : ""}
-        </div>`;
+        `;
       }
 
       function sevenCropsPage() {
-        const { selected, active } = sevenCropSelection();
-        const choices = Object.entries(SEVEN_CROP_NAMES).map(([crop, name]) =>
-          `<label class="check"><input id="seven-crop-choice-${crop}" type="checkbox" value="${crop}" ${selected.includes(crop) ? "checked" : ""} onchange="toggleSevenCrop(this)">${name}</label>`
-        ).join("");
-        const tabs = selected.length > 1 ? `<div class="crop-tabs" role="tablist" aria-label="Selected crops" onkeydown="handleSevenCropTabKey(event)">${selected.map((crop) =>
-          `<button type="button" id="seven-crop-tab-${crop}" class="crop-tab ${crop === active ? "active" : ""}" role="tab" aria-selected="${crop === active}" aria-controls="seven-crop-panel-${crop}" tabindex="${crop === active ? 0 : -1}" onclick="activateSevenCrop('${crop}')">${SEVEN_CROP_NAMES[crop]}</button>`
-        ).join("")}</div>` : "";
-        const panels = selected.map((crop) => crop === active
-          ? sevenCropQuestionnaire(crop, selected)
-          : `<div id="seven-crop-panel-${crop}" role="tabpanel" aria-labelledby="seven-crop-tab-${crop}" hidden></div>`
-        ).join("");
+        const { selected } = sevenCropsData();
+        const choices = Object.entries(SEVEN_CROP_NAMES).map(([crop, name]) => {
+          const checked = selected.includes(crop);
+          return `<div class="seven-crop-option">
+            <label class="check"><input id="seven-crop-choice-${crop}" type="checkbox" value="${crop}" ${checked ? "checked" : ""} onchange="toggleSevenCrop(this)">${name}</label>
+            ${checked ? field(`Years growing ${name} for Seven Sundays`, `sevenCrops.yearsGrowing.${crop}`, "number", {
+              id: `seven-crop-years-${crop}`,
+              min: "0",
+              step: 1,
+            }) : ""}
+          </div>`;
+        }).join("");
         return `${stepBar()}<main class="page">
           <div class="card"><h2>Sevens Crops</h2>
-            <fieldset class="seven-crop-picker"><legend>Select the crops you grow</legend><div class="checks">${choices}</div></fieldset>
+            <fieldset class="seven-crop-picker"><legend>Which crops do you grow for Seven Sundays? Select all that apply.</legend><div class="seven-crop-options">${choices}</div></fieldset>
           </div>
-          ${tabs}
-          ${active ? panels : '<div class="card"><p class="help">Select a crop to open its questionnaire.</p></div>'}
+          ${selected.length ? sevenCropQuestionnaire() : ""}
           ${nav(11, 19)}</main>`;
       }
 
-      function sunflowerCsvRows() {
-        return [{ ...exportMeta(), ...sevenCropResponses("sunflower") }];
-      }
-
-      function additionalSevenCropCsvRows() {
-        return sevenCropSelection().selected
-          .filter((crop) => crop !== "sunflower")
-          .map((crop) => ({ ...exportMeta(), crop: SEVEN_CROP_NAMES[crop], ...sevenCropResponses(crop) }));
+      function sevenCropHistoryRows() {
+        const { selected, yearsGrowing } = sevenCropsData();
+        return selected.map((crop) => ({
+          ...exportMeta(),
+          crop: SEVEN_CROP_NAMES[crop],
+          yearsGrowingForSevenSundays: yearsGrowing[crop],
+        }));
       }
 
       // Keep the oats draft in this page so navigating between steps preserves it.
